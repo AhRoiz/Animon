@@ -3,6 +3,6 @@
 set -e
 cd "$(dirname "$0")"
 rm -rf out
-javac -encoding UTF-8 -d out $(find src -name "*.java")
-java -cp out animon.gui.MainFrame "$@"
+javac -encoding UTF-8 -d out $(find src/main/java -name "*.java")
+java -cp out:src/main/resources animon.gui.MainFrame "$@"
 

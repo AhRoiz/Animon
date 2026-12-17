@@ -56,15 +56,13 @@ public final class Main {
         Teks.setWarna(opsi.warna);
         if (opsi.seed != null) Acak.set(new Random(opsi.seed));
 
-        // 1) Muat database dari JSON (Factory/Seeder).
+        // 1) Muat database dari JSON (classpath bawaan, atau folder eksternal via --data).
         GameSeeder seeder;
         try {
-            Path folder = cariFolderData(opsi.folderData);
-            seeder = GameSeeder.dariFolder(folder);
+            seeder = muatSeeder(opsi.folderData);
         } catch (IOException e) {
             System.err.println("Gagal membaca file data: " + e.getMessage());
-            System.err.println("Pastikan folder 'data' berisi " + GameSeeder.FILE_HEWAN + " dan "
-                    + GameSeeder.FILE_ITEM + ", atau gunakan --data <folder>.");
+            System.err.println("Pastikan resource bawaan tersedia di classpath atau gunakan --data <folder>.");
             System.exit(1);
             return;
         } catch (JsonException e) {
@@ -83,28 +81,20 @@ public final class Main {
         }
     }
 
-    /**
-     * Mencari folder data. Bila tidak ditentukan lewat argumen, coba {@code ./data}
-     * lalu {@code ../data} (agar tetap jalan meski dijalankan dari folder src/out).
-     */
-    private static Path cariFolderData(String folderArg) throws IOException {
+    private static GameSeeder muatSeeder(String folderArg) throws IOException {
         if (folderArg != null) {
             Path p = Paths.get(folderArg);
             if (!Files.isDirectory(p)) throw new IOException("folder tidak ditemukan: " + p.toAbsolutePath());
-            return p;
+            return GameSeeder.dariFolder(p);
         }
-        for (String kandidat : new String[] {"data", "../data"}) {
-            Path p = Paths.get(kandidat);
-            if (Files.isRegularFile(p.resolve(GameSeeder.FILE_HEWAN))) return p;
-        }
-        throw new IOException("folder data tidak ditemukan dari " + Paths.get("").toAbsolutePath());
+        return GameSeeder.dariClasspath();
     }
 
     private static void cetakBantuan() {
         System.out.println("ANIMON - Turn-based battle CLI (hotseat 1v1)");
         System.out.println();
-        System.out.println("Penggunaan: java -cp out animon.Main [opsi]");
-        System.out.println("  --data <folder>   Folder data JSON (bawaan: ./data)");
+        System.out.println("Penggunaan: java -cp target/animon.jar animon.Main [opsi]");
+        System.out.println("  --data <folder>   Override folder data JSON (bawaan: classpath)");
         System.out.println("  --seed <angka>    Seed acak agar pertandingan bisa direplikasi");
         System.out.println("  --no-color        Matikan warna ANSI");
         System.out.println("  --no-clear        Jangan bersihkan layar");

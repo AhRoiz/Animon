@@ -21,6 +21,7 @@ import animon.util.JsonObject;
 import animon.util.JsonParser;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,12 +54,29 @@ public final class GameSeeder {
 
     public static final String FILE_HEWAN = "data_hewan.json";
     public static final String FILE_ITEM = "data_item.json";
+    public static final String RESOURCE_FOLDER = "/animon/data/";
     public static final int MIN_HEWAN = 2;
 
     private final Map<String, JsonObject> cetakanHewan = new LinkedHashMap<>();
     private final Map<String, Item> katalogItem = new LinkedHashMap<>();
 
-    /** Membaca {@value #FILE_HEWAN} dan {@value #FILE_ITEM} dari folder data. */
+    /** Membaca {@value #FILE_HEWAN} dan {@value #FILE_ITEM} dari classpath (aman untuk Fat JAR). */
+    public static GameSeeder dariClasspath() throws IOException {
+        String jsonHewan = bacaResource(RESOURCE_FOLDER + FILE_HEWAN);
+        String jsonItem = bacaResource(RESOURCE_FOLDER + FILE_ITEM);
+        return new GameSeeder(jsonHewan, jsonItem);
+    }
+
+    private static String bacaResource(String path) throws IOException {
+        try (InputStream in = GameSeeder.class.getResourceAsStream(path)) {
+            if (in == null) {
+                throw new IOException("Resource classpath tidak ditemukan: " + path);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+    }
+
+    /** Membaca {@value #FILE_HEWAN} dan {@value #FILE_ITEM} dari folder data eksternal. */
     public static GameSeeder dariFolder(Path folder) throws IOException {
         Path fHewan = folder.resolve(FILE_HEWAN);
         Path fItem = folder.resolve(FILE_ITEM);

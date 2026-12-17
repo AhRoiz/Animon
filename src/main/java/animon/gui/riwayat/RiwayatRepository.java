@@ -21,7 +21,7 @@ import java.util.Properties;
 
 /**
  * Penyimpanan riwayat pertandingan yang mengutamakan MySQL via JDBC bila server aktif.
- * Selalu menulis salinan arsip JSON di folder data agar replay tetap dapat dibuka saat offline.
+ * Selalu menulis salinan arsip JSON di folder penyimpanan pengguna ({@code ~/.animon}) agar replay tetap dapat dibuka saat offline.
  */
 public final class RiwayatRepository {
 
@@ -212,7 +212,7 @@ public final class RiwayatRepository {
             return hasil;
         } catch (SQLException e) {
             mysqlAktif = false;
-            infoSumber = "Arsip lokal data/" + FILE_RIWAYAT + " (MySQL tidak terhubung)";
+            infoSumber = "Arsip lokal " + fileLokal + " (MySQL tidak terhubung)";
             return null;
         }
     }

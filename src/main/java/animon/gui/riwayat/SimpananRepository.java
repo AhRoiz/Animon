@@ -20,7 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Menyimpan dan memulihkan sesi pertarungan aktif ke {@code data/savegame.json}
+ * Menyimpan dan memulihkan sesi pertarungan aktif ke {@code ~/.animon/savegame.json}
  * hanya melalui API publik {@code GameSeeder}, {@code Trainer}, {@code Hewan}, dan {@code BattleEngine}.
  */
 public final class SimpananRepository {

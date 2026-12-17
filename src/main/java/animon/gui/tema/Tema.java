@@ -10,10 +10,8 @@ import java.awt.FontFormatException;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 
 /** Design system GUI ANIMON bertema layar LCD Retro Game Boy (DMG-01). */
 public final class Tema {
@@ -51,21 +49,17 @@ public final class Tema {
     }
 
     private static Font bacaFont(String file) {
-        try (InputStream in = Tema.class.getResourceAsStream("/animon/assets/fonts/" + file)) {
-            if (in != null) return daftarkan(Font.createFont(Font.TRUETYPE_FONT, in));
-        } catch (IOException | FontFormatException ignored) {
-        }
-        File dir = SpriteLoader.folderAset();
-        if (dir != null) {
-            File f = new File(new File(dir, "fonts"), file);
-            if (f.isFile()) {
-                try (InputStream in = Files.newInputStream(f.toPath())) {
-                    return daftarkan(Font.createFont(Font.TRUETYPE_FONT, in));
-                } catch (IOException | FontFormatException ignored) {
-                }
+        String resourcePath = "/animon/assets/fonts/" + file;
+        try (InputStream in = Tema.class.getResourceAsStream(resourcePath)) {
+            if (in == null) {
+                System.err.println("[Tema] Resource font tidak ditemukan: " + resourcePath);
+                return null;
             }
+            return daftarkan(Font.createFont(Font.TRUETYPE_FONT, in));
+        } catch (IOException | FontFormatException e) {
+            System.err.println("[Tema] Gagal memuat font " + resourcePath + ": " + e.getMessage());
+            return null;
         }
-        return null;
     }
 
     private static Font daftarkan(Font f) {

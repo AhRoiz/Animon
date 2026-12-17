@@ -17,6 +17,7 @@ import animon.item.Item;
 import animon.model.Trainer;
 import animon.sistem.Shop;
 import animon.util.Acak;
+import animon.util.AppPaths;
 import animon.util.JsonException;
 
 import javax.swing.BorderFactory;
@@ -250,9 +251,9 @@ public final class MainFrame extends JFrame {
             Tema.pasang();
             Tema.setAnimasiAktif(gerakFinal);
             try {
-                Path folder = cariFolderData(folderFinal);
-                GameSeeder seeder = GameSeeder.dariFolder(folder);
-                GameManager gm = new GameManager(seeder, folder);
+                GameSeeder seeder = muatSeeder(folderFinal);
+                Path folderSimpanan = AppPaths.folderPenyimpanan();
+                GameManager gm = new GameManager(seeder, folderSimpanan);
                 MainFrame mf = new MainFrame(gm);
                 gm.pasangFrame(mf);
                 mf.mainMenuPanel.segarkan();
@@ -265,16 +266,14 @@ public final class MainFrame extends JFrame {
         });
     }
 
-    private static Path cariFolderData(String folderArg) throws IOException {
+    private static GameSeeder muatSeeder(String folderArg) throws IOException {
         if (folderArg != null) {
             Path p = Paths.get(folderArg);
-            if (!Files.isDirectory(p)) throw new IOException("Folder data tidak ditemukan: " + p.toAbsolutePath());
-            return p;
+            if (!Files.isDirectory(p)) {
+                throw new IOException("Folder data tidak ditemukan: " + p.toAbsolutePath());
+            }
+            return GameSeeder.dariFolder(p);
         }
-        for (String kandidat : new String[] {"data", "../data"}) {
-            Path p = Paths.get(kandidat);
-            if (Files.isRegularFile(p.resolve(GameSeeder.FILE_HEWAN))) return p;
-        }
-        throw new IOException("Folder data berisi " + GameSeeder.FILE_HEWAN + " tidak ditemukan.");
+        return GameSeeder.dariClasspath();
     }
 }

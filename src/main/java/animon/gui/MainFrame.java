@@ -8,14 +8,13 @@ import animon.gui.komponen.UIKit;
 import animon.gui.panel.BattlePanel;
 import animon.gui.panel.BlindTransitionPanel;
 import animon.gui.panel.DraftPanel;
+import animon.gui.panel.LanLobbyPanel;
+import animon.gui.panel.LanOpenerPanel;
 import animon.gui.panel.MainMenuPanel;
 import animon.gui.panel.SetupPanel;
 import animon.gui.panel.ShopPanel;
 import animon.gui.tema.SpriteLoader;
 import animon.gui.tema.Tema;
-import animon.item.Item;
-import animon.model.Trainer;
-import animon.sistem.Shop;
 import animon.util.Acak;
 import animon.util.AppPaths;
 import animon.util.JsonException;
@@ -30,11 +29,12 @@ import java.awt.CardLayout;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Insets;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.List;
 import java.util.Random;
 
 /**
@@ -45,6 +45,8 @@ public final class MainFrame extends JFrame {
 
     public static final String LAYAR_MENU = "MENU";
     public static final String LAYAR_SETUP = "SETUP";
+    public static final String LAYAR_LOBBY = "LOBBY";
+    public static final String LAYAR_OPENER = "OPENER";
     public static final String LAYAR_DRAFT = "DRAFT";
     public static final String LAYAR_TRANSISI = "TRANSISI";
     public static final String LAYAR_BATTLE = "BATTLE";
@@ -57,6 +59,8 @@ public final class MainFrame extends JFrame {
 
     private final MainMenuPanel mainMenuPanel;
     private final SetupPanel setupPanel;
+    private final LanLobbyPanel lanLobbyPanel;
+    private final LanOpenerPanel lanOpenerPanel;
     private final DraftPanel draftPanel;
     private final BlindTransitionPanel transitionPanel;
     private final BattlePanel battlePanel;
@@ -107,13 +111,17 @@ public final class MainFrame extends JFrame {
 
         mainMenuPanel = new MainMenuPanel(gameManager);
         setupPanel = new SetupPanel(gameManager);
+        lanLobbyPanel = new LanLobbyPanel(gameManager);
+        lanOpenerPanel = new LanOpenerPanel();
         draftPanel = new DraftPanel();
         transitionPanel = new BlindTransitionPanel();
         battlePanel = new BattlePanel(gameManager);
-        shopPanel = new ShopPanel(gameManager);
+        shopPanel = new ShopPanel();
 
         dekPanel.add(mainMenuPanel, LAYAR_MENU);
         dekPanel.add(setupPanel, LAYAR_SETUP);
+        dekPanel.add(lanLobbyPanel, LAYAR_LOBBY);
+        dekPanel.add(lanOpenerPanel, LAYAR_OPENER);
         dekPanel.add(draftPanel, LAYAR_DRAFT);
         dekPanel.add(transitionPanel, LAYAR_TRANSISI);
         dekPanel.add(battlePanel, LAYAR_BATTLE);
@@ -123,6 +131,13 @@ public final class MainFrame extends JFrame {
         setContentPane(root);
         setGlassPane(lcdOverlay);
         lcdOverlay.setVisible(true);
+
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                gameManager.tutupControllerAktif();
+            }
+        });
 
         setSize(1040, 740);
         setMinimumSize(new Dimension(920, 660));
@@ -161,6 +176,22 @@ public final class MainFrame extends JFrame {
         return battlePanel;
     }
 
+    public DraftPanel getDraftPanel() {
+        return draftPanel;
+    }
+
+    public ShopPanel getShopPanel() {
+        return shopPanel;
+    }
+
+    public LanLobbyPanel getLanLobbyPanel() {
+        return lanLobbyPanel;
+    }
+
+    public LanOpenerPanel getLanOpenerPanel() {
+        return lanOpenerPanel;
+    }
+
     public void tampilkanLayar(String namaKartu) {
         if (namaKartu.equals(layarAktif)) {
             perbaruiBarAtas();
@@ -182,6 +213,8 @@ public final class MainFrame extends JFrame {
         String nama;
         switch (layarAktif) {
             case LAYAR_SETUP:    nama = "PERSIAPAN TRAINER"; break;
+            case LAYAR_LOBBY:    nama = "LOBBY LAN MULTIPLAYER"; break;
+            case LAYAR_OPENER:   nama = "PILIH ANIMON PEMBUKA"; break;
             case LAYAR_DRAFT:    nama = "PILIHAN ITEM"; break;
             case LAYAR_TRANSISI: nama = "PERGANTIAN GILIRAN"; break;
             case LAYAR_BATTLE:   nama = "ARENA PERTEMPURAN"; break;
@@ -203,6 +236,11 @@ public final class MainFrame extends JFrame {
         tampilkanLayar(LAYAR_SETUP);
     }
 
+    public void bukaLanLobby() {
+        lanLobbyPanel.siapkanBaru();
+        tampilkanLayar(LAYAR_LOBBY);
+    }
+
     public void tampilkanTransisi(String judul, String instruksi, String konteks, Runnable saatSiap) {
         // Pindah seketika ke layar gelap penuh agar layar sebelumnya langsung tertutup rapat.
         layarAktif = LAYAR_TRANSISI;
@@ -210,16 +248,6 @@ public final class MainFrame extends JFrame {
         getRootPane().setDefaultButton(transitionPanel.getTombolSiap());
         perbaruiBarAtas();
         transitionPanel.tampilkan(judul, instruksi, konteks, saatSiap);
-    }
-
-    public void bukaDraft(String judulMode, Trainer trainer, List<Item> opsi, int jumlahPilih, Runnable selesai) {
-        draftPanel.buka(judulMode, trainer, opsi, jumlahPilih, selesai);
-        tampilkanLayar(LAYAR_DRAFT);
-    }
-
-    public void bukaToko(Trainer trainer, Shop shop, String pesanAwal, Runnable selesai) {
-        shopPanel.buka(trainer, shop, pesanAwal, selesai);
-        tampilkanLayar(LAYAR_SHOP);
     }
 
     /** Entry point GUI ANIMON. Mendukung --data &lt;folder&gt;, --seed &lt;angka&gt;, dan --no-motion. */

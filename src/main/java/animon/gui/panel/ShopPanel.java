@@ -1,12 +1,13 @@
 package animon.gui.panel;
 
-import animon.gui.GameManager;
 import animon.gui.komponen.PixelButton;
 import animon.gui.komponen.UIKit;
 import animon.gui.tema.Tema;
-import animon.item.Item;
+import animon.model.BattleStateSnapshot;
+import animon.model.BattleStateSnapshot.ItemSnapshot;
+import animon.model.BattleStateSnapshot.TrainerSnapshot;
+import animon.model.PlayerId;
 import animon.model.Trainer;
-import animon.sistem.Shop;
 
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
@@ -24,33 +25,38 @@ import java.awt.GridLayout;
 import java.awt.event.KeyEvent;
 
 /**
- * Layar Toko Item (Wireframe L.6):
- * menampilkan Gold pemain, Daftar Beli (Stok Shop), Daftar Jual (Inventory), serta tombol BELI, JUAL, KELUAR.
+ * Layar Toko Item (Wireframe L.6) berbasis {@link BattleStateSnapshot}.
+ * Mendukung mode offline hotseat maupun LAN (mengunci tombol saat lawan sedang berbelanja).
  */
 public final class ShopPanel extends JPanel {
 
-    private final GameManager gameManager;
+    public interface ShopHandler {
+        void onBuy(int stockIndex);
+        void onSell(int inventorySlot);
+        void onDone();
+    }
+
     private final JLabel lblHeader;
     private final JLabel lblGoldDanTas;
     private final JLabel lblDetail;
     private final JLabel lblPesan;
-    private final DefaultListModel<Item> modelBeli = new DefaultListModel<>();
-    private final DefaultListModel<Item> modelJual = new DefaultListModel<>();
-    private final JList<Item> listBeli;
-    private final JList<Item> listJual;
+    private final DefaultListModel<ItemSnapshot> modelBeli = new DefaultListModel<>();
+    private final DefaultListModel<ItemSnapshot> modelJual = new DefaultListModel<>();
+    private final JList<ItemSnapshot> listBeli;
+    private final JList<ItemSnapshot> listJual;
     private final CardLayout cardJual = new CardLayout();
     private final JPanel wadahJual;
     private final PixelButton btnBeli;
     private final PixelButton btnJual;
     private final PixelButton btnKeluar;
 
-    private Trainer trainerAktif;
-    private Shop shopAktif;
-    private Runnable saatKeluar;
+    private ShopHandler handler;
+    private boolean giliranSaya;
+    private boolean multiplayer;
+    private boolean inputTerkunci;
 
-    public ShopPanel(GameManager gameManager) {
+    public ShopPanel() {
         super(new BorderLayout(0, 12));
-        this.gameManager = gameManager;
         setBackground(Tema.TERANG);
         setBorder(BorderFactory.createEmptyBorder(16, 22, 16, 22));
 
@@ -64,9 +70,9 @@ public final class ShopPanel extends JPanel {
         JPanel tengah = UIKit.panel(new GridLayout(1, 2, 16, 0));
 
         listBeli = UIKit.list(it -> new String[] {
-                it.getNama(),
-                "[" + it.getJenis().getLabel() + " · " + it.getRarity().getLabel() + "] " + it.getRingkasan(),
-                it.getHargaBeli() + "G"
+                it.getName(),
+                "[" + it.getJenisLabel() + " · " + it.getRarityLabel() + "] " + it.getSummary(),
+                it.getBuyPrice() + "G"
         });
         listBeli.setModel(modelBeli);
         listBeli.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -78,9 +84,9 @@ public final class ShopPanel extends JPanel {
         tengah.add(UIKit.kotakBerjudul("DAFTAR BELI (STOK TOKO)", spBeli));
 
         listJual = UIKit.list(it -> new String[] {
-                it.getNama(),
-                "[" + it.getJenis().getLabel() + "] " + it.getRingkasan(),
-                "+" + it.getHargaJual() + "G"
+                it.getName(),
+                "[" + it.getJenisLabel() + "] " + it.getSummary(),
+                "+" + it.getSellPrice() + "G"
         });
         listJual.setModel(modelJual);
         listJual.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -122,13 +128,7 @@ public final class ShopPanel extends JPanel {
 
         btnKeluar = new PixelButton("KELUAR", null, 12f);
         btnKeluar.setMnemonic(KeyEvent.VK_K);
-        btnKeluar.addActionListener(e -> {
-            if (saatKeluar != null) {
-                Runnable r = saatKeluar;
-                saatKeluar = null;
-                r.run();
-            }
-        });
+        btnKeluar.addActionListener(e -> aksiKeluar());
 
         tombolPanel.add(btnBeli);
         tombolPanel.add(btnJual);
@@ -138,66 +138,103 @@ public final class ShopPanel extends JPanel {
         add(bawah, BorderLayout.SOUTH);
     }
 
-    public void buka(Trainer trainer, Shop shop, String pesanAwal, Runnable selesai) {
-        this.trainerAktif = trainer;
-        this.shopAktif = shop;
-        this.saatKeluar = selesai;
-        lblHeader.setText("TOKO ANIMON  -  " + trainer.getNama().toUpperCase());
-        lblPesan.setText(pesanAwal == null ? "" : pesanAwal);
+    public void segarkan(BattleStateSnapshot snapshot, PlayerId viewerPlayerId,
+                         boolean multiplayer, ShopHandler handler) {
+        this.handler = handler;
+        this.multiplayer = multiplayer;
+        this.inputTerkunci = false;
+        this.giliranSaya = snapshot.getActiveTurnPlayerId() == viewerPlayerId;
 
+        TrainerSnapshot saya = snapshot.getTrainer(viewerPlayerId);
+        TrainerSnapshot aktif = snapshot.getTrainer(snapshot.getActiveTurnPlayerId());
+
+        lblHeader.setText(giliranSaya
+                ? ("TOKO ANIMON  -  " + saya.getName().toUpperCase())
+                : ("TOKO ANIMON  -  MENUNGGU " + aktif.getName().toUpperCase() + " BERBELANJA..."));
+        lblGoldDanTas.setText("TRAINER: " + saya.getName()
+                + "   |   GOLD: " + saya.getGold() + "G"
+                + "   |   TAS: " + saya.getInventory().size() + "/" + Trainer.MAKS_INVENTORY);
+
+        int idxBeliLama = listBeli.getSelectedIndex();
         modelBeli.clear();
-        for (Item it : shop.getStok()) modelBeli.addElement(it);
-        if (!modelBeli.isEmpty()) listBeli.setSelectedIndex(0);
-
-        segarkanInventory();
-        SwingUtilities.invokeLater(listBeli::requestFocusInWindow);
-    }
-
-    public void segarkanInventory() {
-        if (trainerAktif == null) return;
-        lblGoldDanTas.setText("TRAINER: " + trainerAktif.getNama()
-                + "   |   GOLD: " + trainerAktif.getGold() + "G"
-                + "   |   TAS: " + trainerAktif.jumlahItem() + "/" + Trainer.MAKS_INVENTORY);
-
-        int idxLama = listJual.getSelectedIndex();
-        modelJual.clear();
-        for (int i = 0; i < trainerAktif.jumlahItem(); i++) {
-            modelJual.addElement(trainerAktif.getItem(i));
+        for (ItemSnapshot it : snapshot.getShopStock()) modelBeli.addElement(it);
+        if (!modelBeli.isEmpty()) {
+            listBeli.setSelectedIndex(Math.max(0, Math.min(idxBeliLama < 0 ? 0 : idxBeliLama, modelBeli.size() - 1)));
         }
+
+        int idxJualLama = listJual.getSelectedIndex();
+        modelJual.clear();
+        for (ItemSnapshot it : saya.getInventory()) modelJual.addElement(it);
         boolean kosong = modelJual.isEmpty();
         cardJual.show(wadahJual, kosong ? "KOSONG" : "ISI");
-        btnJual.setEnabled(!kosong);
         if (!kosong) {
-            listJual.setSelectedIndex(Math.max(0, Math.min(idxLama, modelJual.size() - 1)));
+            listJual.setSelectedIndex(Math.max(0, Math.min(idxJualLama < 0 ? 0 : idxJualLama, modelJual.size() - 1)));
+        }
+
+        if (!giliranSaya) {
+            lblPesan.setText("Menunggu " + aktif.getName() + " selesai berbelanja di Fase Toko...");
+            setTombolAktif(false, false, false);
+        } else {
+            lblPesan.setText(snapshot.getShopMessage() == null ? "" : snapshot.getShopMessage());
+            setTombolAktif(!modelBeli.isEmpty(), !kosong, true);
+            SwingUtilities.invokeLater(listBeli::requestFocusInWindow);
         }
     }
 
-    private void perbaruiDetail(Item item, boolean modeBeli) {
+    public void setPesan(String pesan) {
+        lblPesan.setText(pesan == null ? "" : pesan);
+        inputTerkunci = false;
+        if (giliranSaya) {
+            setTombolAktif(!modelBeli.isEmpty(), !modelJual.isEmpty(), true);
+        }
+    }
+
+    private void setTombolAktif(boolean beli, boolean jual, boolean keluar) {
+        btnBeli.setEnabled(beli);
+        btnJual.setEnabled(jual);
+        btnKeluar.setEnabled(keluar);
+    }
+
+    private void perbaruiDetail(ItemSnapshot item, boolean modeBeli) {
         if (item == null) return;
-        String harga = modeBeli ? ("Harga beli " + item.getHargaBeli() + "G")
-                : ("Harga jual +" + item.getHargaJual() + "G");
-        lblDetail.setText(item.getNama() + " (" + harga + "): " + item.getDeskripsi());
+        String harga = modeBeli ? ("Harga beli " + item.getBuyPrice() + "G")
+                : ("Harga jual +" + item.getSellPrice() + "G");
+        lblDetail.setText(item.getName() + " (" + harga + "): " + item.getDescription());
     }
 
     private void aksiBeli() {
+        if (!giliranSaya || inputTerkunci || handler == null) return;
         int idx = listBeli.getSelectedIndex();
         if (idx < 0) {
             lblPesan.setText("Pilih item pada Daftar Beli terlebih dahulu.");
             return;
         }
-        String hasil = gameManager.beliDiToko(trainerAktif, shopAktif, idx);
-        lblPesan.setText(hasil);
-        segarkanInventory();
+        kunciJikaLan();
+        handler.onBuy(idx);
     }
 
     private void aksiJual() {
+        if (!giliranSaya || inputTerkunci || handler == null) return;
         int slot = listJual.getSelectedIndex();
         if (slot < 0) {
             lblPesan.setText("Pilih item pada Daftar Jual terlebih dahulu.");
             return;
         }
-        String hasil = gameManager.jualDiToko(trainerAktif, shopAktif, slot);
-        lblPesan.setText(hasil);
-        segarkanInventory();
+        kunciJikaLan();
+        handler.onSell(slot);
+    }
+
+    private void aksiKeluar() {
+        if (!giliranSaya || inputTerkunci || handler == null) return;
+        kunciJikaLan();
+        handler.onDone();
+    }
+
+    private void kunciJikaLan() {
+        if (multiplayer) {
+            inputTerkunci = true;
+            setTombolAktif(false, false, false);
+            lblPesan.setText("Mengirim transaksi ke Host...");
+        }
     }
 }

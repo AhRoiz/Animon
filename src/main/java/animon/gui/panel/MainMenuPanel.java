@@ -19,7 +19,7 @@ import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.KeyEvent;
 
-/** Layar Menu Utama (Wireframe L.1): judul utama, pratinjau sprite kartrid, dan 4 menu navigasi. */
+/** Layar Menu Utama (Wireframe L.1): judul utama, pratinjau sprite kartrid, dan 5 menu navigasi (Offline & LAN). */
 public final class MainMenuPanel extends JPanel {
 
     private final GameManager gameManager;
@@ -43,7 +43,7 @@ public final class MainMenuPanel extends JPanel {
         lblJudul.setForeground(Tema.TERANG);
         lblJudul.setHorizontalAlignment(SwingConstants.CENTER);
 
-        JLabel lblSub = UIKit.label("Pertarungan Taktis Giliran 1v1 Hotseat", 24f);
+        JLabel lblSub = UIKit.label("Pertarungan Taktis Giliran 1v1 Offline & LAN", 24f);
         lblSub.setForeground(Tema.MUDA);
         lblSub.setHorizontalAlignment(SwingConstants.CENTER);
 
@@ -106,34 +106,40 @@ public final class MainMenuPanel extends JPanel {
     private PixelButton[] tombolTerbuat;
 
     private JPanel buatPanelTombol() {
-        JPanel p = UIKit.panel(new GridLayout(4, 1, 0, 12));
+        JPanel p = UIKit.panel(new GridLayout(5, 1, 0, 10));
         p.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
 
-        PixelButton bNew = new PixelButton("NEW GAME", "Mulai persiapan 2 Trainer baru", 13f);
+        PixelButton bNew = new PixelButton("NEW GAME", "Mulai laga offline 1v1 hotseat", 12f);
         bNew.setHorizontalAlignment(SwingConstants.LEFT);
         bNew.setMnemonic(KeyEvent.VK_N);
         bNew.addActionListener(e -> gameManager.prosesAksi("NEW_GAME"));
 
-        PixelButton bLoad = new PixelButton("LOAD GAME", "Belum ada sesi tersimpan", 13f);
+        PixelButton bLoad = new PixelButton("LOAD GAME", "Belum ada sesi tersimpan", 12f);
         bLoad.setHorizontalAlignment(SwingConstants.LEFT);
         bLoad.setMnemonic(KeyEvent.VK_L);
         bLoad.addActionListener(e -> gameManager.prosesAksi("LOAD_GAME"));
 
-        PixelButton bHist = new PixelButton("RIWAYAT PERTANDINGAN", "Buka tabel laga & pemutar Replay", 13f);
+        PixelButton bLan = new PixelButton("MULTIPLAYER LAN", "Host atau Join duel 2 laptop via jaringan lokal", 12f);
+        bLan.setHorizontalAlignment(SwingConstants.LEFT);
+        bLan.setMnemonic(KeyEvent.VK_M);
+        bLan.addActionListener(e -> gameManager.prosesAksi("LAN_MENU"));
+
+        PixelButton bHist = new PixelButton("RIWAYAT PERTANDINGAN", "Buka tabel laga & pemutar Replay", 12f);
         bHist.setHorizontalAlignment(SwingConstants.LEFT);
         bHist.setMnemonic(KeyEvent.VK_R);
         bHist.addActionListener(e -> gameManager.prosesAksi("HISTORY"));
 
-        PixelButton bExit = new PixelButton("EXIT", "Keluar dari permainan", 13f);
+        PixelButton bExit = new PixelButton("EXIT", "Keluar dari permainan", 12f);
         bExit.setHorizontalAlignment(SwingConstants.LEFT);
         bExit.setMnemonic(KeyEvent.VK_X);
         bExit.addActionListener(e -> gameManager.prosesAksi("EXIT"));
 
         p.add(bNew);
         p.add(bLoad);
+        p.add(bLan);
         p.add(bHist);
         p.add(bExit);
-        tombolTerbuat = new PixelButton[] {bNew, bLoad, bHist, bExit};
+        tombolTerbuat = new PixelButton[] {bNew, bLoad, bLan, bHist, bExit};
         return p;
     }
 

@@ -1,11 +1,11 @@
 package animon.gui.panel;
 
-import animon.battle.BattleEngine;
-import animon.battle.EfekTertunda;
 import animon.battle.ElemenChart;
 import animon.battle.TypeChart;
 import animon.enums.Efektivitas;
+import animon.enums.Elemen;
 import animon.enums.TargetSkill;
+import animon.enums.Tipe;
 import animon.gui.GameManager;
 import animon.gui.komponen.LogArea;
 import animon.gui.komponen.PixelBar;
@@ -14,9 +14,15 @@ import animon.gui.komponen.SpriteView;
 import animon.gui.komponen.UIKit;
 import animon.gui.tema.SpriteLoader;
 import animon.gui.tema.Tema;
-import animon.item.Item;
-import animon.model.Buff;
-import animon.model.Hewan;
+import animon.model.BattleStateSnapshot;
+import animon.model.BattleStateSnapshot.BuffSnapshot;
+import animon.model.BattleStateSnapshot.CreatureSnapshot;
+import animon.model.BattleStateSnapshot.DelayedEffectSnapshot;
+import animon.model.BattleStateSnapshot.ItemSnapshot;
+import animon.model.BattleStateSnapshot.SkillSnapshot;
+import animon.model.BattleStateSnapshot.TrainerSnapshot;
+import animon.model.MatchPhase;
+import animon.model.PlayerId;
 import animon.model.Trainer;
 
 import javax.swing.AbstractAction;
@@ -45,11 +51,12 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.IntConsumer;
 
 /**
- * Layar Utama Pertempuran (Wireframe L.4) dengan arena dua arah (musuh di atas, pemain di bawah).
- * Menggabungkan kotak log mesin ketik di kiri dan panel aksi kontekstual di kanan.
+ * Layar Utama Pertempuran (Wireframe L.4) berbasis {@link BattleStateSnapshot}.
+ * Mendukung mode hotseat offline dan LAN Multiplayer dengan penguncian giliran penuh.
  */
 public final class BattlePanel extends JPanel {
 
@@ -58,11 +65,14 @@ public final class BattlePanel extends JPanel {
     private static final String KARTU_HEWAN = "PILIH_HEWAN";
     private static final String KARTU_ITEM = "PILIH_ITEM";
     private static final String KARTU_PASCA = "PASCA_AKSI";
+    private static final String KARTU_TUNGGU = "TUNGGU";
 
     private static final int UKURAN_SPRITE = 128;
 
     private final GameManager gameManager;
     private final JLabel lblRondeGiliran;
+    private final PixelButton btnSimpan;
+    private final PixelButton btnMenyerah;
 
     private final JLabel lblTrainerMusuh;
     private final JLabel lblPipsMusuh;
@@ -112,8 +122,14 @@ public final class BattlePanel extends JPanel {
     private final PixelButton btnLanjutPasca;
     private Runnable aksiPasca;
 
-    private Hewan musuhTerakhir;
-    private Hewan pemainTerakhir;
+    private final JLabel lblInfoTunggu;
+
+    private String idMusuhTerakhir;
+    private int hpMusuhTerakhir = -1;
+    private String idPemainTerakhir;
+    private int hpPemainTerakhir = -1;
+    private PlayerId viewerTerakhir;
+    private boolean inputTerkunci;
 
     public BattlePanel(GameManager gameManager) {
         super(new BorderLayout(0, 10));
@@ -130,8 +146,8 @@ public final class BattlePanel extends JPanel {
 
         JPanel utilPanel = UIKit.panel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         PixelButton btnInfo = tombolKecil("INFO", KeyEvent.VK_O, () -> gameManager.prosesAksi("INFO"));
-        PixelButton btnSimpan = tombolKecil("SIMPAN", KeyEvent.VK_P, () -> gameManager.prosesAksi("SIMPAN"));
-        PixelButton btnMenyerah = tombolKecil("MENYERAH", KeyEvent.VK_M, () -> gameManager.prosesAksi("MENYERAH"));
+        btnSimpan = tombolKecil("SIMPAN", KeyEvent.VK_P, () -> gameManager.prosesAksi("SIMPAN"));
+        btnMenyerah = tombolKecil("MENYERAH", KeyEvent.VK_M, () -> gameManager.prosesAksi("MENYERAH"));
         utilPanel.add(btnInfo);
         utilPanel.add(btnSimpan);
         utilPanel.add(btnMenyerah);
@@ -346,6 +362,10 @@ public final class BattlePanel extends JPanel {
         pascaIsi.add(btnLanjutPasca, BorderLayout.SOUTH);
         panelAksi.add(bungkusSubMenu("STATUS GILIRAN", pascaIsi), KARTU_PASCA);
 
+        lblInfoTunggu = UIKit.label("", 22f);
+        lblInfoTunggu.setHorizontalAlignment(SwingConstants.CENTER);
+        panelAksi.add(bungkusSubMenu("MENUNGGU LAWAN", lblInfoTunggu), KARTU_TUNGGU);
+
         battleBox.add(panelAksi);
         add(battleBox, BorderLayout.SOUTH);
 
@@ -354,7 +374,7 @@ public final class BattlePanel extends JPanel {
         getActionMap().put("batalSubMenu", new AbstractAction() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                if (!modeWajibGanti && aksiPasca == null) {
+                if (!modeWajibGanti && aksiPasca == null && !inputTerkunci) {
                     tampilkanMenuUtama();
                 }
             }
@@ -398,133 +418,155 @@ public final class BattlePanel extends JPanel {
         });
     }
 
-    /** Perbarui seluruh HUD, sprite, dan log tanpa efek tween (dipakai saat awal giliran baru). */
-    public void segarkanGiliranBaru(BattleEngine engine, List<String> log) {
-        Trainer aktif = engine.getPemainAktif();
-        Trainer lawan = engine.getLawan();
-        Hewan hAktif = aktif.getHewanAktif();
-        Hewan hMusuh = lawan.getHewanAktif();
-
-        perbaruiTeksHud(engine);
-        barHpMusuh.setNilai(hMusuh.getHp(), hMusuh.getMaxHp());
-        barHpPemain.setNilai(hAktif.getHp(), hAktif.getMaxHp());
-        barMpPemain.setNilai(hAktif.getMana(), hAktif.getMaxMana());
-
-        spriteMusuh.setSprite(SpriteLoader.depan(hMusuh, UKURAN_SPRITE), hMusuh.isFainted());
-        spriteMusuh.getAccessibleContext().setAccessibleName("Sprite Animon lawan: " + hMusuh.getNama());
-        spritePemain.setSprite(SpriteLoader.belakang(hAktif, UKURAN_SPRITE), hAktif.isFainted());
-        spritePemain.getAccessibleContext().setAccessibleName("Sprite Animon aktif: " + hAktif.getNama());
-        if (musuhTerakhir != hMusuh && !hMusuh.isFainted()) spriteMusuh.animasiMasuk();
-        if (pemainTerakhir != hAktif && !hAktif.isFainted()) spritePemain.animasiMasuk();
-        musuhTerakhir = hMusuh;
-        pemainTerakhir = hAktif;
-
-        logArea.setBaris(log);
-        lblPesanAksi.setText("");
+    public void resetAnimasi() {
+        idMusuhTerakhir = null;
+        hpMusuhTerakhir = -1;
+        idPemainTerakhir = null;
+        hpPemainTerakhir = -1;
+        viewerTerakhir = null;
+        inputTerkunci = false;
     }
 
-    /** Perbarui HUD dengan animasi bar HP/MP dan reaksi sprite setelah BattleEngine selesai menghitung damage. */
-    public void segarkanSetelahAksi(BattleEngine engine, List<String> log,
-                                    Hewan musuhSebelum, int hpMusuhSebelum,
-                                    Hewan pemainSebelum) {
-        Trainer aktif = engine.getPemainAktif();
-        Trainer lawan = engine.getLawan();
-        Hewan hAktif = aktif.getHewanAktif();
-        Hewan hMusuh = lawan.getHewanAktif();
+    /**
+     * Memperbarui seluruh HUD, sprite, bar HP/MP (dengan animasi bila berubah), dan status tombol
+     * murni dari {@link BattleStateSnapshot}.
+     */
+    public void segarkanDariSnapshot(BattleStateSnapshot snapshot, PlayerId viewerPlayerId, boolean multiplayer) {
+        this.inputTerkunci = false;
+        TrainerSnapshot aku = snapshot.getTrainer(viewerPlayerId);
+        TrainerSnapshot lawan = snapshot.getOpponentOf(viewerPlayerId);
+        TrainerSnapshot aktif = snapshot.getTrainer(snapshot.getActiveTurnPlayerId());
+        CreatureSnapshot hAku = aku.getActiveCreature();
+        CreatureSnapshot hMusuh = lawan.getActiveCreature();
 
-        perbaruiTeksHud(engine);
-        logArea.setBaris(log);
+        boolean gantiSudutPandang = viewerTerakhir != viewerPlayerId;
+        boolean giliranSaya = snapshot.getActiveTurnPlayerId() == viewerPlayerId;
 
-        spriteMusuh.getAccessibleContext().setAccessibleName("Sprite Animon lawan: " + hMusuh.getNama());
-        spritePemain.getAccessibleContext().setAccessibleName("Sprite Animon aktif: " + hAktif.getNama());
+        btnSimpan.setVisible(!multiplayer);
+        btnMenyerah.setEnabled(giliranSaya && snapshot.getPhase() == MatchPhase.BATTLE_ACTION);
 
-        if (hMusuh != musuhSebelum) {
-            spriteMusuh.setSprite(SpriteLoader.depan(hMusuh, UKURAN_SPRITE), hMusuh.isFainted());
+        String tagMode = multiplayer ? "LAN  |  " : "";
+        lblRondeGiliran.setText(tagMode + "RONDE " + snapshot.getRound()
+                + "   |   GILIRAN: " + aktif.getName().toUpperCase()
+                + (snapshot.isOneMoreActive() ? " [ONE MORE]" : ""));
+
+        lblTrainerMusuh.setText("LAWAN: " + lawan.getName());
+        lblPipsMusuh.setText("TIM " + buatIndikatorTim(lawan));
+        lblNamaMusuh.setText(hMusuh.getName() + " Lv" + hMusuh.getLevel());
+        lblTipeMusuh.setText("[" + hMusuh.getRoleLabel() + "] "
+                + hMusuh.getTipeLabel() + " / " + hMusuh.getElemenLabel());
+        lblAngkaHpMusuh.setText(teksHp(hMusuh));
+        lblStatusMusuh.setText("Status: " + ringkasStatus(hMusuh, List.of()));
+
+        lblTrainerPemain.setText(aku.getName() + "  |  GOLD " + aku.getGold() + "G  |  TAS "
+                + aku.getInventoryCount() + "/" + Trainer.MAKS_INVENTORY);
+        lblPipsPemain.setText("TIM " + buatIndikatorTim(aku));
+        lblNamaPemain.setText(hAku.getName() + " Lv" + hAku.getLevel()
+                + " (" + hAku.getTipeLabel() + "/" + hAku.getElemenLabel() + ")");
+        lblStatPemain.setText(String.format("ATK %d  DEF %d  SPD %d  EVA %d%%",
+                hAku.getAttack(), hAku.getDefense(), hAku.getSpeed(), hAku.getEvasion()));
+        lblAngkaHpPemain.setText(teksHp(hAku));
+        lblAngkaMpPemain.setText(hAku.getMana() + "/" + hAku.getMaxMana());
+        lblStatusPemain.setText("Status: " + ringkasStatus(hAku, aku.getDelayedEffects()));
+
+        btnSwitch.setSubTeks("Hidup: " + aku.getAliveCount() + "/" + aku.getTeam().size());
+        btnItem.setSubTeks("Tas: " + aku.getInventoryCount() + "/" + Trainer.MAKS_INVENTORY);
+
+        spriteMusuh.getAccessibleContext().setAccessibleName("Sprite Animon lawan: " + hMusuh.getName());
+        spritePemain.getAccessibleContext().setAccessibleName("Sprite Animon aktif: " + hAku.getName());
+
+        if (gantiSudutPandang || !Objects.equals(idMusuhTerakhir, hMusuh.getId())) {
+            spriteMusuh.setSprite(SpriteLoader.icon(hMusuh.getName(), true, UKURAN_SPRITE), hMusuh.isFainted());
             barHpMusuh.setNilai(hMusuh.getHp(), hMusuh.getMaxHp());
-            if (!hMusuh.isFainted()) spriteMusuh.animasiMasuk();
+            if (!hMusuh.isFainted() && idMusuhTerakhir != null) spriteMusuh.animasiMasuk();
         } else {
             barHpMusuh.setNilaiAnimasi(hMusuh.getHp(), hMusuh.getMaxHp());
-            if (hMusuh.getHp() < hpMusuhSebelum) {
+            if (hpMusuhTerakhir >= 0 && hMusuh.getHp() < hpMusuhTerakhir) {
                 if (hMusuh.isFainted()) spriteMusuh.animasiPingsan();
                 else spriteMusuh.animasiKena();
             }
         }
 
-        if (hAktif != pemainSebelum) {
-            spritePemain.setSprite(SpriteLoader.belakang(hAktif, UKURAN_SPRITE), hAktif.isFainted());
-            barHpPemain.setNilai(hAktif.getHp(), hAktif.getMaxHp());
-            barMpPemain.setNilai(hAktif.getMana(), hAktif.getMaxMana());
-            if (!hAktif.isFainted()) spritePemain.animasiMasuk();
+        if (gantiSudutPandang || !Objects.equals(idPemainTerakhir, hAku.getId())) {
+            spritePemain.setSprite(SpriteLoader.icon(hAku.getName(), false, UKURAN_SPRITE), hAku.isFainted());
+            barHpPemain.setNilai(hAku.getHp(), hAku.getMaxHp());
+            barMpPemain.setNilai(hAku.getMana(), hAku.getMaxMana());
+            if (!hAku.isFainted() && idPemainTerakhir != null) spritePemain.animasiMasuk();
         } else {
-            spritePemain.setSprite(SpriteLoader.belakang(hAktif, UKURAN_SPRITE), hAktif.isFainted());
-            barHpPemain.setNilaiAnimasi(hAktif.getHp(), hAktif.getMaxHp());
-            barMpPemain.setNilaiAnimasi(hAktif.getMana(), hAktif.getMaxMana());
+            spritePemain.setSprite(SpriteLoader.icon(hAku.getName(), false, UKURAN_SPRITE), hAku.isFainted());
+            barHpPemain.setNilaiAnimasi(hAku.getHp(), hAku.getMaxHp());
+            barMpPemain.setNilaiAnimasi(hAku.getMana(), hAku.getMaxMana());
+            if (hpPemainTerakhir >= 0 && hAku.getHp() < hpPemainTerakhir) {
+                if (hAku.isFainted()) spritePemain.animasiPingsan();
+                else spritePemain.animasiKena();
+            }
         }
 
-        musuhTerakhir = hMusuh;
-        pemainTerakhir = hAktif;
+        viewerTerakhir = viewerPlayerId;
+        idMusuhTerakhir = hMusuh.getId();
+        hpMusuhTerakhir = hMusuh.getHp();
+        idPemainTerakhir = hAku.getId();
+        hpPemainTerakhir = hAku.getHp();
+
+        logArea.setBaris(snapshot.getBattleLog());
+        lblPesanAksi.setText(snapshot.getStatusMessage() == null ? "" : snapshot.getStatusMessage());
+
+        setTombolUtamaAktif(giliranSaya && snapshot.getPhase() == MatchPhase.BATTLE_ACTION);
     }
 
-    private void perbaruiTeksHud(BattleEngine engine) {
-        Trainer aktif = engine.getPemainAktif();
-        Trainer lawan = engine.getLawan();
-        Hewan hAktif = aktif.getHewanAktif();
-        Hewan hMusuh = lawan.getHewanAktif();
-
-        lblRondeGiliran.setText("RONDE " + engine.getRonde() + "   |   GILIRAN: " + aktif.getNama().toUpperCase());
-
-        lblTrainerMusuh.setText("LAWAN: " + lawan.getNama());
-        lblPipsMusuh.setText("TIM " + buatIndikatorTim(lawan));
-        lblNamaMusuh.setText(hMusuh.getNama() + " Lv" + hMusuh.getLevel());
-        lblTipeMusuh.setText("[" + hMusuh.getRole().getLabel() + "] "
-                + hMusuh.getTipe().getLabel() + " / " + hMusuh.getElemen().getLabel());
-        lblAngkaHpMusuh.setText(teksHp(hMusuh));
-        lblStatusMusuh.setText("Status: " + ringkasStatus(hMusuh, List.of()));
-
-        lblTrainerPemain.setText(aktif.getNama() + "  |  GOLD " + aktif.getGold() + "G  |  TAS "
-                + aktif.jumlahItem() + "/" + Trainer.MAKS_INVENTORY);
-        lblPipsPemain.setText("TIM " + buatIndikatorTim(aktif));
-        lblNamaPemain.setText(hAktif.getNama() + " Lv" + hAktif.getLevel()
-                + " (" + hAktif.getTipe().getLabel() + "/" + hAktif.getElemen().getLabel() + ")");
-        lblStatPemain.setText(String.format("ATK %d  DEF %d  SPD %d  EVA %d%%",
-                hAktif.getAttackEfektif(), hAktif.getDefenseEfektif(),
-                hAktif.getSpeedEfektif(), hAktif.getEvasionEfektif()));
-        lblAngkaHpPemain.setText(teksHp(hAktif));
-        lblAngkaMpPemain.setText(hAktif.getMana() + "/" + hAktif.getMaxMana());
-        lblStatusPemain.setText("Status: " + ringkasStatus(hAktif, engine.getAntrianUntuk(aktif)));
-
-        btnSwitch.setSubTeks("Hidup: " + aktif.getJumlahHewanHidup() + "/" + aktif.getTim().size());
-        btnItem.setSubTeks("Tas: " + aktif.jumlahItem() + "/" + Trainer.MAKS_INVENTORY);
+    public void kunciInputMenunggu(String pesan) {
+        this.inputTerkunci = true;
+        setTombolUtamaAktif(false);
+        btnMenyerah.setEnabled(false);
+        lblInfoTunggu.setText("<html><center>" + pesan + "</center></html>");
+        cardAksi.show(panelAksi, KARTU_TUNGGU);
     }
 
-    private static String teksHp(Hewan h) {
+    public void tampilkanMenunggu(String pesan) {
+        this.modeWajibGanti = false;
+        this.aksiPasca = null;
+        this.inputTerkunci = true;
+        setTombolUtamaAktif(false);
+        btnMenyerah.setEnabled(false);
+        lblInfoTunggu.setText("<html><center>" + pesan + "</center></html>");
+        cardAksi.show(panelAksi, KARTU_TUNGGU);
+    }
+
+    private void setTombolUtamaAktif(boolean aktif) {
+        btnFight.setEnabled(aktif);
+        btnSwitch.setEnabled(aktif);
+        btnItem.setEnabled(aktif);
+        btnDefend.setEnabled(aktif);
+    }
+
+    private static String teksHp(CreatureSnapshot h) {
         if (h.isFainted()) return "0/" + h.getMaxHp() + " [PINGSAN]";
         boolean kritis = h.getHp() * 4 < h.getMaxHp();
         return h.getHp() + "/" + h.getMaxHp() + (kritis ? " [KRITIS]" : "");
     }
 
-    private static String buatIndikatorTim(Trainer t) {
+    private static String buatIndikatorTim(TrainerSnapshot t) {
         StringBuilder sb = new StringBuilder("[");
-        List<Hewan> tim = t.getTim();
+        List<CreatureSnapshot> tim = t.getTeam();
         for (int i = 0; i < tim.size(); i++) {
             if (i > 0) sb.append(' ');
-            Hewan h = tim.get(i);
+            CreatureSnapshot h = tim.get(i);
             if (h.isFainted()) sb.append('x');
-            else if (h == t.getHewanAktif()) sb.append('*');
+            else if (i == t.getActiveCreatureIndex()) sb.append('*');
             else sb.append('o');
         }
         return sb.append(']').toString();
     }
 
-    private static String ringkasStatus(Hewan h, List<EfekTertunda> tertunda) {
+    private static String ringkasStatus(CreatureSnapshot h, List<DelayedEffectSnapshot> tertunda) {
         if (h.isFainted()) return "PINGSAN";
         List<String> bagian = new ArrayList<>();
         if (h.isDefending()) bagian.add("BERTAHAN");
         if (h.getShield() > 0) bagian.add("Shield " + h.getShield());
-        for (Buff b : h.getBuffs()) bagian.add(b.getLabel());
-        for (EfekTertunda ef : tertunda) {
-            if (ef.getTarget() == h) {
-                bagian.add("Tunda:" + ef.getBuff().getLabel() + "[+" + ef.getSisaDelay() + "]");
+        for (BuffSnapshot b : h.getBuffs()) bagian.add(b.getLabel());
+        for (DelayedEffectSnapshot ef : tertunda) {
+            if (h.getName().equals(ef.getTargetName())) {
+                bagian.add("Tunda:" + ef.getBuffLabel() + "[+" + ef.getRemainingDelay() + "]");
             }
         }
         return bagian.isEmpty() ? "Normal" : String.join(" · ", bagian);
@@ -537,62 +579,72 @@ public final class BattlePanel extends JPanel {
     public void tampilkanMenuUtama() {
         modeWajibGanti = false;
         aksiPasca = null;
+        inputTerkunci = false;
+        setTombolUtamaAktif(true);
         cardAksi.show(panelAksi, KARTU_UTAMA);
         SwingUtilities.invokeLater(btnFight::requestFocusInWindow);
     }
 
-    public void tampilkanMenuFight(BattleEngine engine) {
-        Hewan aktif = engine.getHewanAktif();
-        Hewan musuh = engine.getLawan().getHewanAktif();
-        btnSerangBiasa.setSubTeks(prakiraanTeks(aktif, musuh, false));
+    public void tampilkanMenuFight(BattleStateSnapshot snapshot, PlayerId viewerPlayerId) {
+        CreatureSnapshot aktif = snapshot.getTrainer(viewerPlayerId).getActiveCreature();
+        CreatureSnapshot musuh = snapshot.getOpponentOf(viewerPlayerId).getActiveCreature();
+        SkillSnapshot sk = aktif.getSkill();
 
-        String alasan = aktif.cekSkill();
-        btnSkill.setText(aktif.getSkill().getNama().toUpperCase() + " (" + aktif.getSkill().getManaCost() + " MP)");
-        String ringkas = aktif.getSkill().getRingkasan();
-        if (aktif.getSkill().getTarget() == TargetSkill.MUSUH) {
+        btnSerangBiasa.setSubTeks(prakiraanTeks(aktif, musuh, false));
+        String alasan = sk.getDisabledReason();
+        btnSkill.setText(sk.getName().toUpperCase() + " (" + sk.getManaCost() + " MP)");
+        String ringkas = sk.getSummary();
+        if (TargetSkill.MUSUH.name().equals(sk.getTarget())) {
             ringkas += " | " + prakiraanTeks(aktif, musuh, true);
         }
         btnSkill.setSubTeks(alasan == null ? ringkas : "[" + alasan + "] " + ringkas);
         btnSkill.setEnabled(alasan == null);
-        lblInfoSkill.setText(alasan == null ? aktif.getSkill().getDeskripsi() : alasan);
+        lblInfoSkill.setText(alasan == null ? sk.getDescription() : alasan);
 
         cardAksi.show(panelAksi, KARTU_FIGHT);
         SwingUtilities.invokeLater(btnSerangBiasa::requestFocusInWindow);
     }
 
-    private static String prakiraanTeks(Hewan penyerang, Hewan musuh, boolean pakaiElemenHewan) {
+    private static String prakiraanTeks(CreatureSnapshot penyerang, CreatureSnapshot musuh, boolean pakaiElemenHewan) {
         String el;
+        Elemen elP = Elemen.valueOf(penyerang.getElemen());
+        Elemen elM = Elemen.valueOf(musuh.getElemen());
+        Tipe tP = Tipe.valueOf(penyerang.getTipe());
+        Tipe tM = Tipe.valueOf(musuh.getTipe());
+
         if (!pakaiElemenHewan) {
             el = "Normal -> netral";
         } else {
-            Efektivitas ef = ElemenChart.cek(penyerang.getElemen(), musuh.getElemen());
+            Efektivitas ef = ElemenChart.cek(elP, elM);
             String hasil = ef == Efektivitas.LEMAH ? "WEAK x2" : ef == Efektivitas.RESIST ? "RESIST x0.5" : "netral";
-            el = penyerang.getElemen().getLabel() + " vs " + musuh.getElemen().getLabel() + " -> " + hasil;
+            el = elP.getLabel() + " vs " + elM.getLabel() + " -> " + hasil;
         }
-        String tipe = TypeChart.cek(penyerang.getTipe(), musuh.getTipe()).ringkasanAngka();
+        String tipe = TypeChart.cek(tP, tM).ringkasanAngka();
         return tipe.isEmpty() ? el : el + " (" + tipe + ")";
     }
 
-    public void tampilkanPemilihHewan(String judul, Trainer trainer, boolean wajib, IntConsumer saatPilih) {
+    public void tampilkanPemilihHewan(String judul, TrainerSnapshot trainer, boolean wajib, IntConsumer saatPilih) {
         this.modeWajibGanti = wajib;
         this.aksiPilihHewan = saatPilih;
         this.aksiPasca = null;
+        this.inputTerkunci = false;
         lblJudulPilihHewan.setText(judul);
         btnKembaliHewan.setVisible(!wajib);
 
         modelHewan.clear();
-        List<Hewan> tim = trainer.getTim();
+        List<CreatureSnapshot> tim = trainer.getTeam();
         int pilihAwal = 0;
         for (int i = 0; i < tim.size(); i++) {
-            Hewan h = tim.get(i);
-            String tag = h.isFainted() ? "[PINGSAN]" : (h == trainer.getHewanAktif() ? "[AKTIF]" : "[SIAP]");
+            CreatureSnapshot h = tim.get(i);
+            String tag = h.isFainted() ? "[PINGSAN]"
+                    : (i == trainer.getActiveCreatureIndex() ? "[AKTIF]" : "[SIAP]");
             modelHewan.addElement(new String[] {
-                    (i + 1) + ". " + h.getNama() + " Lv" + h.getLevel(),
-                    h.getRole().getLabel() + " · " + h.getTipe().getLabel() + "/" + h.getElemen().getLabel()
+                    (i + 1) + ". " + h.getName() + " Lv" + h.getLevel(),
+                    h.getRoleLabel() + " · " + h.getTipeLabel() + "/" + h.getElemenLabel()
                             + " · HP " + h.getHp() + "/" + h.getMaxHp() + " · MP " + h.getMana() + "/" + h.getMaxMana(),
                     tag
             });
-            if (pilihAwal == 0 && !h.isFainted() && h != trainer.getHewanAktif()) {
+            if (pilihAwal == 0 && !h.isFainted() && i != trainer.getActiveCreatureIndex()) {
                 pilihAwal = i;
             }
         }
@@ -603,21 +655,23 @@ public final class BattlePanel extends JPanel {
 
     private void konfirmasiPilihHewan() {
         int idx = listHewan.getSelectedIndex();
-        if (idx >= 0 && aksiPilihHewan != null) {
+        if (idx >= 0 && aksiPilihHewan != null && !inputTerkunci) {
             aksiPilihHewan.accept(idx);
         }
     }
 
-    public void tampilkanPemilihItem(Trainer trainer) {
+    public void tampilkanPemilihItem(TrainerSnapshot trainer) {
         modeWajibGanti = false;
         aksiPasca = null;
+        inputTerkunci = false;
         modelItem.clear();
-        for (int i = 0; i < trainer.jumlahItem(); i++) {
-            Item it = trainer.getItem(i);
+        List<ItemSnapshot> inv = trainer.getInventory();
+        for (int i = 0; i < inv.size(); i++) {
+            ItemSnapshot it = inv.get(i);
             modelItem.addElement(new String[] {
-                    (i + 1) + ". " + it.getNama(),
-                    "[" + it.getJenis().getLabel() + "] " + it.getRingkasan(),
-                    it.untukHewanPingsan() ? "REVIVE" : it.getRarity().getLabel().toUpperCase()
+                    (i + 1) + ". " + it.getName(),
+                    "[" + it.getJenisLabel() + "] " + it.getSummary(),
+                    it.isForFainted() ? "REVIVE" : it.getRarityLabel().toUpperCase()
             });
         }
         if (!modelItem.isEmpty()) listItem.setSelectedIndex(0);
@@ -627,13 +681,14 @@ public final class BattlePanel extends JPanel {
 
     private void konfirmasiPilihItem() {
         int slot = listItem.getSelectedIndex();
-        if (slot >= 0) {
+        if (slot >= 0 && !inputTerkunci) {
             gameManager.pilihSlotItemBattle(slot);
         }
     }
 
     public void tampilkanPascaAksi(String keterangan, String teksTombol, String subTombol, Runnable saatKlik) {
         modeWajibGanti = false;
+        inputTerkunci = false;
         this.aksiPasca = saatKlik;
         lblInfoPasca.setText("<html><center>" + keterangan + "</center></html>");
         btnLanjutPasca.setText(teksTombol);
